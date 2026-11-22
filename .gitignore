@@ -13,3 +13,4 @@ build_project/
 
 models/
 venv/
+*.egg-info/
