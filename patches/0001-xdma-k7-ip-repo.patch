@@ -1,0 +1,19 @@
+diff --git a/boards/ypcb-00338/vivado/create_project.tcl b/boards/ypcb-00338/vivado/create_project.tcl
+index 0f6a40dd..3ed4fe39 100644
+--- a/boards/ypcb-00338/vivado/create_project.tcl
++++ b/boards/ypcb-00338/vivado/create_project.tcl
+@@ -79,6 +79,14 @@ set CORE_KHZ [expr {round($VCO * 1000.0 / $CORE_DIV)}]
+ puts "CORE_KHZ $CORE_KHZ, BUILD_ID $BUILD_ID, MXU_IMPL $MXU_IMPL, MXU_E $MXU_E, TMEM_IMPL $TMEM_IMPL, TMEM_RQ $TMEM_RQ, PLATFORM $PLATFORM, ARCH_HASH $ARCH_HASH, TRACE_DEPTH $TRACE_DEPTH, COLL_GATHER $COLL_GATHER, TMEM_WORDS $TMEM_WORDS"
+ 
+ create_project -force otpu $out -part xc7k480tffg1156-2
++
++# Integration hook: this Vivado's stock XDMA 4.2 cannot customize for
++# Kintex-7 (''Unrecognized device query 'DeviceData.PS_TYPE'''); set
++# OTPU_XDMA_IP_REPO to a patched catalog to take precedence.
++if {[info exists ::env(OTPU_XDMA_IP_REPO)] && $::env(OTPU_XDMA_IP_REPO) ne ""} {
++  set_property ip_repo_paths [list $::env(OTPU_XDMA_IP_REPO)] [current_project]
++  update_ip_catalog -rebuild
++}
+ # The block design's IP synthesis (minutes: xdma above all) in a cache shared by every build on
+ # the host (OTPU_IP_CACHE, run_vivado.sh): each build is a fresh project, so the
+ # project's own cache never hit. Keyed on the IP's configuration, part and Vivado version.

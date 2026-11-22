@@ -35,9 +35,16 @@ Models and the Python environment are kept outside the submodule:
 ## Build the card image
 
 ```sh
-cd projects/opentpu/external/openTPU
-make -C boards/ypcb-00338 bit          # build/vivado/otpu.bit
+cd projects/opentpu
+./build_board.sh                 # build/vivado/otpu.bit
 ```
+
+`build_board.sh` wraps the upstream flow with the two host-specific pieces:
+it points Vivado at the patched XDMA catalog (the stock 4.2 in Vivado 2025.1
+cannot customize for Kintex-7: `Unrecognized device query 'DeviceData.PS_TYPE'`)
+and runs `python3` from the project venv so the arch hash is real. The hook is
+kept as `patches/0001-xdma-k7-ip-repo.patch` and applied to the pinned
+submodule only for the build; the recorded commit stays pristine.
 
 The board Makefile drives `run_vivado.sh` (native `vivado` on PATH, or Docker).
 The LiteDRAM core is pre-generated (`boards/ypcb-00338/litedram/`), so no
@@ -50,14 +57,13 @@ needs a licence; this host already builds `xc7k480t` designs.
 ## Load it (volatile)
 
 ```sh
-cd projects/opentpu/external/openTPU/boards/ypcb-00338
-./program.sh --vivado ../build/vivado/otpu.bit
+cd projects/opentpu
+vivado -mode batch -nojournal -notrace -source program_board.tcl
 ```
 
-`--vivado` uses the local hardware server (the JTAG cable is on the Linux
-host). The default `openFPGALoader` path needs a Platform Cable with the
-Inspur CPLD in the chain. **Never** use `--flash` here: that writes the BPI
-flash, which this project forbids.
+`program_board.tcl` is the same proven JTAG sequence as `projects/hft`
+(target opened explicitly because of the Inspur CPLD, device selected by part).
+**Never** write the BPI flash: this project is volatile-only.
 
 ## Run a model
 
