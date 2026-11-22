@@ -1,72 +1,113 @@
-# openTPU on the Celestica / YPCB Kintex-7 card
+# openTPU on this card (Celestica SCH-001-003 / Inspur YPCB-00338)
 
-Goal: get [FeSens/openTPU](https://github.com/FeSens/openTPU) running on this
-board — an open-source AI accelerator (RTL, ISA, simulator, compiler, host
-tools) that already targets the **YPCB-00338** card: Xilinx Kintex-7
-`xc7k480t`, two DDR3 channels, PCIe.
+Integration of [FeSens/openTPU](https://github.com/FeSens/openTPU) for the
+Kintex-7 `xc7k480tffg1156-2` on the Celestica SCH-001-003 REV 3.3 board.
 
-That is the same card family as the Celestica SCH-001-003 used in the `dma`
-project, which makes this a realistic target rather than a port.
+## Why this upstream fits
 
-## Why this project exists
-
-The `dma` project proves the PCIe path: enumeration, driver, 4 KB DMA, pictures
-over DMA. openTPU needs exactly that foundation plus DDR3 and a large RTL
-design. Reusing the verified PCIe bring-up removes the hardest unknown.
-
-## Upstream status (as of 2026-11)
-
-- Apache-2.0, ~1k stars, one monorepo: RTL (SystemVerilog), ISA, bit-exact
-  simulator, kernel language and compiler, host tools (`otpu-chat`, `otpu-smi`,
-  `otpu-lens`).
-- Runs Qwen3, LFM2.5, Qwen3.5 and Gemma 4 on the YPCB-00338 card, token-for-token
-  against the simulator.
-- Board bring-up: `boards/ypcb-00338`, `make bit`, load over JTAG, then
-  `otpu-setup` / `otpu-chat --backend board`.
-- Upstream reports WNS +0.032 ns at 133.33 MHz on that card — tight timing, so
-  expect iteration.
-
-## Plan
-
-1. **Bring up the card** (shared with `dma`): voltatile JTAG load, PCIe
-   enumeration, XDMA driver. Done on this board at Gen2 x1.
-2. **DDR3**: the upstream uses LiteDRAM controllers calibrated by an in-core
-   CPU; it also has a MIG-based earlier image. Choose one and pin it out for
-   this PCB from the vendor board files.
-3. **Build upstream unchanged** for `boards/ypcb-00338`; confirm timing and
-   resource fit on `xc7k480tffg1156-2`.
-4. **Run the ISA simulator** on the host first (`otpu-chat --backend isa`), so
-   the software stack is known-good before the card.
-5. **Card test**: `otpu-setup`, `otpu-diag`, `otpu-chat --backend board`, then
-   `tools/validate.py --backend board --against isa` for bit-exactness.
-
-## Layout
+The card is the Inspur YPCB-00338 (the Celestica SCH-001-003 is the same
+board); openTPU already ships a board target for it:
 
 ```text
-opentpu/
-├── README.md            this file
-└── docs/                our notes (bring-up, blockers)
+targets/ypcb-00338.toml   xc7k480t, 2 x DDR3-1066 (LiteDRAM), PCIe Gen2 x8
+boards/ypcb-00338/        Makefile, constraints, pre-generated LiteDRAM core,
+                          JTAG program script, Vivado flow
 ```
 
-The shared stand infrastructure is a single repository at
-[`../../stand`](../../stand/README.md); this project does not vendor a copy.
+So "integration" means pinning the upstream commit, building its board image
+for this exact part, loading it over JTAG, and running a model — not writing a
+new accelerator.
 
-The upstream tree is **not vendored yet**. Clone it beside this repo or into
-`upstream/` (gitignored) so it stays a clean, updatable checkout:
+## Provenance
+
+| Item | Value |
+|---|---|
+| Upstream | `https://github.com/FeSens/openTPU` |
+| Commit | `d84db55712aba0d40811d7762cb052f05d55b7e5` (2026-11-11) |
+| Location | `external/openTPU` (git submodule) |
+| License | Apache-2.0 |
+| Board target | `boards/ypcb-00338`, default variant `m4` |
+
+Models and the Python environment are kept outside the submodule:
+`projects/opentpu/models/` (symlinked as `external/openTPU/models`) and
+`projects/opentpu/venv/`. Both are gitignored.
+
+## Build the card image
 
 ```sh
-git clone https://github.com/FeSens/openTPU.git upstream
+cd projects/opentpu/external/openTPU
+make -C boards/ypcb-00338 bit          # build/vivado/otpu.bit
 ```
 
-## Dependencies / risks
+The board Makefile drives `run_vivado.sh` (native `vivado` on PATH, or Docker).
+The LiteDRAM core is pre-generated (`boards/ypcb-00338/litedram/`), so no
+Migen/LiteDRAM flow is needed. Defaults: `m4` (4 MXU columns, 64K TMEM words),
+133.33 MHz core, PCIe Gen2 x8.
 
-- DDR3 pinout and calibration on this exact PCB are the main hardware risk.
-- Upstream timing margin is small; a -2 speed grade part may need work.
-- PCIe currently trains at x1; the DDR3-bound workloads mostly care about
-  on-card bandwidth, but host streaming (MoE offload) would care.
-- Everything here is volatile-JTAG only: no flash writes.
+`VIVADO_SETTINGS` selects the toolchain if Vivado is not on PATH. The part
+needs a licence; this host already builds `xc7k480t` designs.
 
-## Related
+## Load it (volatile)
 
-- `../dma` — verified PCIe/Xilinx DMA bring-up on this board.
-- `../../stand` — power/reset/diagnostics used by every project.
+```sh
+cd projects/opentpu/external/openTPU/boards/ypcb-00338
+./program.sh --vivado ../build/vivado/otpu.bit
+```
+
+`--vivado` uses the local hardware server (the JTAG cable is on the Linux
+host). The default `openFPGALoader` path needs a Platform Cable with the
+Inspur CPLD in the chain. **Never** use `--flash` here: that writes the BPI
+flash, which this project forbids.
+
+## Run a model
+
+On a Linux host that owns the card (see the constraint below):
+
+```sh
+sudo otpu-setup                 # once per host: XDMA driver (DKMS) + udev rules
+sudo otpu-setup --rescan        # after every JTAG load
+otpu-setup --check              # driver, rules, card, link
+otpu-chat --model lfm2 --backend board
+```
+
+The smallest checkpoint, `LiquidAI/LFM2.5-230M`, is what this integration
+uses:
+
+```sh
+hf download LiquidAI/LFM2.5-230M --local-dir models/LFM2.5-230M
+otpu-chat --model lfm2 --backend isa --prompt "..." --plain   # simulator
+```
+
+## Hardware constraint on this stand
+
+The upstream host stack is Linux + XDMA: it opens `/dev/xdma0_user`,
+`/dev/xdma0_h2c_0`, `/dev/xdma0_c2h_0` and maps BAR0. On this stand the card
+sits in the **DTB**, a physical Windows machine, while the Linux host only has
+the JTAG cable:
+
+```text
+ Linux host 192.168.3.13 ── JTAG (Vivado hw_server) ──► card in the DTB
+ DTB 192.168.3.67 (Windows) ── PCIe ──► card          (10EE:7024 after reload)
+```
+
+`lspci` on the Linux host shows no `10ee` device; the DTB has no Linux
+installation and the stand has no PXE/DHCP server, so the card cannot be
+driven by the upstream Linux host without moving the card or installing Linux
+on the DTB. The ypcb-00338 image also has no JTAG-to-AXI master (that exists
+only in the BCU1525 memory-test image), so the JTAG transport cannot drive the
+accelerator.
+
+What is therefore verifiable end-to-end here:
+
+1. the upstream board image builds for this part;
+2. the image loads over JTAG and configures the FPGA (`DONE=1`, `EOS=1`);
+3. the host stack and a real model run on the Linux host (`--backend isa`,
+   bit-exact simulator);
+4. a model runs on the card as soon as the card is in a Linux host (the
+   commands above, no changes).
+
+## Records
+
+- `database/experiments/opentpu/` — build/load logs and the model run.
+- HFT bring-up that shares this card and JTAG setup:
+  `projects/hft/docs/hardware-bringup.md`.

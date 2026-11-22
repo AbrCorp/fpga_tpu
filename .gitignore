@@ -10,3 +10,6 @@ build_project/
 *.jou
 *.dcp
 *.ltx
+
+models/
+venv/

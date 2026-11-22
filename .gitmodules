@@ -1,0 +1,3 @@
+[submodule "external/openTPU"]
+	path = external/openTPU
+	url = https://github.com/FeSens/openTPU.git
