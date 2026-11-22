@@ -49,7 +49,7 @@ opentpu/
 ```
 
 The shared stand infrastructure is a single repository at
-[`../stand`](../stand/README.md); this project does not vendor a copy.
+[`../../stand`](../../stand/README.md); this project does not vendor a copy.
 
 The upstream tree is **not vendored yet**. Clone it beside this repo or into
 `upstream/` (gitignored) so it stays a clean, updatable checkout:
@@ -69,4 +69,4 @@ git clone https://github.com/FeSens/openTPU.git upstream
 ## Related
 
 - `../dma` — verified PCIe/Xilinx DMA bring-up on this board.
-- `../stand` — power/reset/diagnostics used by every project.
+- `../../stand` — power/reset/diagnostics used by every project.
