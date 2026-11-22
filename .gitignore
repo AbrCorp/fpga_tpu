@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+upstream/
+runs/
+build/
+build_project/
+.Xil/
+*.log
+*.jou
+*.dcp
+*.ltx
