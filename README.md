@@ -45,9 +45,11 @@ design. Reusing the verified PCIe bring-up removes the hardest unknown.
 ```text
 opentpu/
 ├── README.md            this file
-├── docs/                our notes (bring-up, blockers)
-└── stand/               submodule: stand control and diagnostics
+└── docs/                our notes (bring-up, blockers)
 ```
+
+The shared stand infrastructure is a single repository at
+[`../stand`](../stand/README.md); this project does not vendor a copy.
 
 The upstream tree is **not vendored yet**. Clone it beside this repo or into
 `upstream/` (gitignored) so it stays a clean, updatable checkout:
