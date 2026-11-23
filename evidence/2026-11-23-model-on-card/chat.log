@@ -1,0 +1,9 @@
+ï»¿[06:52:23] start
+loading LFM2.5-230M onto openTPU (board /dev/xdma0) ...
+weights: int8, head int8
+loaded in 18.6 s (the image built in 10.4 s)
+otpu: STATUS ECC_DED was set before this run (an uncorrectable ECC error since the counters' last clear): runs are not checked for one until Board.scrub clears it
+An FPGA (Field-Programmable Gate Array) is a programmable electronic circuit that can be reprogrammed to perform specific tasks without needing to be
+[TTFT 94.91s; prefill 19 tokens, 0.20 (device 300.0) tok/s; decode 32 tokens, 18.55 (device 66.5) tok/s, 2.01 Mcycles/token at 133 MHz; context 50/2048, stopped at max_new]
+(stopped at max_new=32 tokens · /continue or raise --max-new)
+[06:54:21] exit=0 seconds=118.6
