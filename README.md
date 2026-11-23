@@ -119,6 +119,72 @@ hf download LiquidAI/LFM2.5-230M --local-dir models/LFM2.5-230M
 otpu-chat --model lfm2 --backend isa --prompt "..." --plain   # simulator
 ```
 
+## A model on the card (verified)
+
+The card lives in the Windows DTB, so the host stack runs **there**, beside the card
+(`host/win_host.py`). Over TCP to the Linux box a register read measured a full timer
+tick (10 ms); on a handle open in the guest the same read costs ~8 us. The Linux box
+keeps the JTAG cable and the build.
+
+`win_host.py` supplies the few POSIX pieces the Linux-oriented stack needs and a
+transport over the XDMA driver's Windows device interfaces:
+
+| Piece | What it does |
+|---|---|
+| `fcntl` stub | `flock` is a no-op (one process owns the card) |
+| `os.getuid`/`fchmod`/`O_NOFOLLOW`/`O_NONBLOCK` | 0 / no-ops, so the run directory's checks pass |
+| `os.pread`/`pwrite`/`readinto` | seek + read/write |
+| run directory | `%LOCALAPPDATA%\otpu-run` instead of `/tmp/otpu` |
+| `WinXdmaTransport` | `_user`/`_h2c_0`/`_c2h_0` through `CreateFileW`/`ReadFile`/`WriteFile` (ctypes), persistent handles, 8 MiB calls |
+
+```powershell
+$env:OTPU_DEV = '/dev/xdma0'
+C:\xdma\py\python.exe C:\xdma\win_host.py selfcheck
+C:\xdma\py\python.exe C:\xdma\win_host.py demo      # openTPU's "every unit" program
+C:\xdma\py\python.exe C:\xdma\win_host.py chat --model lfm2 --backend board `
+    --prompt "In one sentence, what is an FPGA?" --max-new 32 --plain
+```
+
+Verified 2026-11-23 (evidence `evidence/2026-11-23-model-on-card/chat.log`):
+
+```text
+loading LFM2.5-230M onto openTPU (board /dev/xdma0) ...
+weights: int8, head int8
+loaded in 18.6 s (the image built in 10.4 s)
+An FPGA (Field-Programmable Gate Array) is a programmable electronic circuit that can be reprogrammed to perform specific tasks without needing to be
+[TTFT 94.91s; prefill 19 tokens, 0.20 (device 300.0) tok/s; decode 32 tokens, 18.55 (device 66.5) tok/s, 2.01 Mcycles/token at 133 MHz; context 50/2048]
+exit=0
+```
+
+`selfcheck` reports `ID 0x4f545055`, `BUILD_ID 0xd84db557`, `D=128 MCOLS=4 LANES=8`,
+`calibrated=True`, `core_khz=133333`. `demo` (DMA aligned/unaligned, VPU simple and
+composite lanes, quantizer, MXU, QST) passes against the ISA simulator:
+`DEMO_PASS 9084 cycles`, 14 instructions.
+
+The staged self-test (`win_host.py selftest`) passes `link`, `config`, `calib`,
+`scrub`, `regs`, `addr` and `pattern` (6 regions, 2,106,514 bytes, 200 partial
+writes). It stops at `bandwidth` (0.54 GB/s host->card, 0.30 GB/s card->host),
+which is a threshold, not a correctness check: the link is Gen2 x8 and the Windows
+XDMA driver's per-call ceiling is 8 MiB, so the bulk rate is lower than the Linux
+driver's on this host.
+
+### Two bugs the card caught
+
+- **Channel addresses.** `Board` passes `(channel, offset)` to the transport and
+  expects it to add that channel's card address (`bases[ch]`). A transport that
+  ignored the channel wrote both channels over channel 0. The self-test's `addr`
+  stage still passed (it round-trips through the same wrong address); only `pattern`,
+  which compares channels against each other, saw it — and it is what made the model
+  fail with "illegal instruction", since the weights had landed on the wrong channel.
+- **`wait()` ends with `CTRL = 0`.** A replayed register script must stop at
+  `CTRL = RUN`, or the card is started and stopped in the same breath.
+
+### Follow-up
+
+`STATUS ECC_DED` is set from the runs before the channel fix (they wrote garbage,
+and an ECC error is sticky until the counters are cleared). The model still decodes
+correctly; a `Board.scrub(force=True)` after a reload clears it.
+
 ## Hardware constraint on this stand
 
 The upstream host stack is Linux + XDMA: it opens `/dev/xdma0_user`,
