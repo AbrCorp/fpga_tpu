@@ -65,6 +65,41 @@ vivado -mode batch -nojournal -notrace -source program_board.tcl
 (target opened explicitly because of the Inspur CPLD, device selected by part).
 **Never** write the BPI flash: this project is volatile-only.
 
+## Verify the accelerator computes on the card
+
+Enumeration is not compute. `tools/make_compute_check.py` drives openTPU's own
+`Board` against a *recording* transport, so the per-channel DMA blobs and the
+register sequence are exactly what the real Linux host would issue; it also runs
+the bit-exact ISA simulator as the oracle. `host/run_compute.ps1` replays that on
+the guest, and `tools/check_compute.py` merges the two channel reads back
+(honouring `CAPS` bit 7, the hashed interleave) and diffs.
+
+```sh
+PYTHONPATH=external/openTPU venv/bin/python tools/make_compute_check.py
+# stage /tmp/opencode/otpu_compute on the guest, then:
+#   powershell -File C:\xdma\otpu_compute\run_compute.ps1
+venv/bin/python tools/check_compute.py /tmp/opencode/otpu_compute/back
+```
+
+Result (2026-11-23, bitstream `cf2cfb05…`):
+
+```text
+compared 3932160 bytes (983040 words)
+oracle retired 14 instructions; result region has 28093 nonzero bytes
+  DATA  [0x00000,0x10000) nonzero= 16342 mismatch=     0
+  W8    [0x10000,0x11000) nonzero=  4081 mismatch=     0
+  SC    [0x20000,0x20100) nonzero=   254 mismatch=     0
+  OUT   [0x30000,0x40000) nonzero=  7416 mismatch=     0
+  ZERO  [0x40000,0x80000) nonzero=     0 mismatch=     0
+COMPUTE_PASS the card's DRAM equals the ISA simulator, byte for byte
+```
+
+The card retired 14 instructions (the oracle's count) in 9,082 cycles, `STATUS`
+`0xE9` = `HALTED|WR_IDLE|CALIB0|CALIB1|RUN`, no `ERROR`. The program exercises
+DMA (aligned and unaligned), VPU simple and composite lanes, the quantizer, the
+MXU and QST byte writes — so the datapath, not just the register file, is
+verified on silicon.
+
 ## Run a model
 
 On a Linux host that owns the card (see the constraint below):

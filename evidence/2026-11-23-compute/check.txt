@@ -1,0 +1,8 @@
+compared 3932160 bytes (983040 words)
+oracle retired 14 instructions; result region has 28093 nonzero bytes
+  DATA  [0x00000,0x10000) nonzero= 16342 mismatch=     0
+  W8    [0x10000,0x11000) nonzero=  4081 mismatch=     0
+  SC    [0x20000,0x20100) nonzero=   254 mismatch=     0
+  OUT   [0x30000,0x40000) nonzero=  7416 mismatch=     0
+  ZERO  [0x40000,0x80000) nonzero=     0 mismatch=     0
+COMPUTE_PASS the card's DRAM equals the ISA simulator, byte for byte
